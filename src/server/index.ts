@@ -6,12 +6,23 @@ import { ensureDirs } from "../paths";
 import { pruneArtifacts } from "../prune";
 import { removeSession, writeSession } from "../session-state";
 import type { ConsoleBuffer, ConsoleMessage } from "../types";
-import { createHandler, type HandlerResult } from "./handler";
+import { type HandlerResult, createHandler } from "./handler";
 
 let browserServer: BrowserServer;
 let browser: Browser;
 let page: Page;
 const startedAt = new Date().toISOString();
+
+// MacBook Air 15" M4 logical resolution. Applied to the window, not emulated
+// as a viewport: emulating a viewport larger than the window adds compositing
+// work, and the page then follows the window when the user resizes it.
+const WINDOW_WIDTH = 1710;
+const WINDOW_HEIGHT = 1080;
+
+// Without an explicit ANGLE backend, Playwright's Chromium falls back to
+// SwiftShader on macOS: the GPU process renders on the CPU (700%+ on an M4)
+// and typing into the visible window lags.
+const GPU_ARGS = process.platform === "darwin" ? ["--use-angle=metal"] : [];
 const config = loadConfig();
 
 const consoleBuffer: ConsoleBuffer = {
@@ -82,9 +93,12 @@ async function shutdown(): Promise<void> {
 
 async function main(): Promise<void> {
   ensureDirs();
-  browserServer = await chromium.launchServer({ headless: false });
+  browserServer = await chromium.launchServer({
+    headless: false,
+    args: [`--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`, ...GPU_ARGS],
+  });
   browser = await chromium.connect(browserServer.wsEndpoint());
-  const context = await browser.newContext({ viewport: { width: 1710, height: 1080 } });
+  const context = await browser.newContext({ viewport: null });
   page = await context.newPage();
   await page.goto("about:blank");
 
