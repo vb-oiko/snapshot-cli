@@ -21,6 +21,7 @@ Pre-commit hook (lefthook) runs `typecheck` and `lint` automatically.
 - **`src/limits.ts`** — applies `--max-depth` / `--max-nodes` to the tree, sets `truncated` flag
 - **`src/format.ts`** — serializes `SnapshotResult` to JSON or Markdown
 - **`src/types.ts`** — shared types
+- **`src/markdown.ts`** - builds the in-page Readability extraction script for `psnap md` and converts the extracted HTML to markdown with Turndown; the CLI runs the script through the session's generic `/eval` route, so an already-running session server needs no restart
 
 Compiled to CommonJS in `dist/`. Binary registered as `psnap` in `package.json#bin`.
 

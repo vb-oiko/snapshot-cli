@@ -6,6 +6,11 @@ import { z } from "zod";
 import { ensureSession, httpRequest, httpRequestBinary } from "./auto-start";
 import { loadConfig } from "./config";
 import { formatJson, formatMarkdown } from "./format";
+import {
+  type ExtractResult,
+  buildExtractScript,
+  renderMarkdown,
+} from "./markdown";
 import { paths } from "./paths";
 import { listArtifactsMeta } from "./prune";
 import { readLiveSession, removeSession } from "./session-state";
@@ -189,6 +194,78 @@ program
     );
     process.stdout.write(`${JSON.stringify(output)}\n`);
   });
+
+program
+  .command("md [url]")
+  .description(
+    "Read the current page as markdown (main content via Readability); navigates first when a URL is given",
+  )
+  .option(
+    "--selector <css>",
+    "convert only the element matching a CSS selector",
+  )
+  .option("--full", "convert the whole body instead of extracting the article")
+  .option("--images", "keep image links (default: alt text only)")
+  .option("--threshold <bytes>", "smart-output threshold in bytes")
+  .action(
+    async (
+      url: string | undefined,
+      opts: {
+        selector?: string;
+        full?: boolean;
+        images?: boolean;
+        threshold?: string;
+      },
+    ) => {
+      if (opts.selector && opts.full) {
+        process.stderr.write("--selector and --full cannot be used together\n");
+        process.exitCode = 1;
+        return;
+      }
+      const session = await ensureSession();
+      if (url) {
+        const nav = (await httpRequest(session.port, "POST", "/navigate", {
+          url,
+        })) as Record<string, unknown>;
+        if (!nav.ok) {
+          process.stdout.write(`${JSON.stringify(nav)}\n`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+      const config = loadConfig();
+      const threshold = opts.threshold
+        ? Number.parseInt(opts.threshold, 10)
+        : config.outputThresholdBytes;
+      const evalResult = (await httpRequest(session.port, "POST", "/eval", {
+        script: buildExtractScript({
+          selector: opts.selector,
+          full: opts.full,
+        }),
+      })) as { ok: boolean; result?: ExtractResult; error?: string };
+      const extract = evalResult.result;
+      if (!evalResult.ok || !extract?.ok) {
+        process.stdout.write(
+          `${JSON.stringify({
+            ok: false,
+            error: evalResult.error ?? extract?.error ?? "extraction failed",
+          })}\n`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      const output = routeTextOutput(
+        renderMarkdown(extract, { images: opts.images }),
+        "md",
+        "md",
+        "text/markdown",
+        threshold,
+      );
+      process.stdout.write(
+        `${JSON.stringify({ ...output, mode: extract.mode, url: extract.url })}\n`,
+      );
+    },
+  );
 
 program
   .command("shot")

@@ -36,6 +36,10 @@ psnap stop
 | `psnap go <url> --wait <selector>` | Navigate and wait for a CSS selector |
 | `psnap go <url> --record <file.jsonl>` | Record all network traffic to JSONL |
 | `psnap go --stop-record` | Stop active network recording |
+| `psnap md [url]` | Read the page as markdown (main content via Readability). Navigates first when a URL is given |
+| `psnap md --selector <css>` | Convert only the element matching a CSS selector |
+| `psnap md --full` | Convert the whole body instead of extracting the article |
+| `psnap md --images` | Keep image links (default: alt text only) |
 | `psnap snap` | Capture aria accessibility tree |
 | `psnap snap --selector <css>` | Scope snapshot to a CSS selector |
 | `psnap shot` | Take a PNG screenshot |
@@ -73,7 +77,7 @@ psnap --url https://example.com --out-dir ./snapshots --format md
 
 ## smart output
 
-All content commands (`snap`, `shot`, `log`, `eval`) apply a size threshold (default **2 048 bytes**):
+All content commands (`snap`, `md`, `shot`, `log`, `eval`) apply a size threshold (default **2 048 bytes**):
 
 - **Below threshold** → content printed inline to stdout as JSON: `{ inline: true, content, size, lines, mimeType }`
 - **At or above threshold** → written to `~/.psnap/artifacts/<timestamp>-<cmd>.<ext>`, metadata returned: `{ inline: false, file, size, lines, mimeType }`
@@ -83,6 +87,12 @@ Override per-command with `--threshold <bytes>`. Set a global default in `~/.psn
 ```json
 { "outputThresholdBytes": 4096 }
 ```
+
+## reading pages as markdown
+
+`psnap md` runs Mozilla Readability inside the page (over CDP, so a strict Content-Security-Policy does not block it, and on a clone, so the live page is untouched), then converts the result to GitHub-flavored markdown with Turndown. Scripts, styles, SVG and icon-only links are dropped, links are made absolute, and images become their alt text unless `--images` is passed.
+
+When Readability keeps under 30% of the page's visible text - listing pages, dashboards - `md` converts the full body instead. On real articles it keeps about 90%, on a misread news index about 8%. The response adds `mode` (`readability`, `selector` or `full`) and `url` to the usual smart-output fields.
 
 ## network recording
 
