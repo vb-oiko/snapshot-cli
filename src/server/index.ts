@@ -1,6 +1,7 @@
 import http from "node:http";
 import { chromium } from "playwright";
 import type { Browser, BrowserServer, Page } from "playwright";
+import { resolveCdpUrl } from "../chrome";
 import { loadConfig } from "../config";
 import { ensureDirs } from "../paths";
 import { pruneArtifacts } from "../prune";
@@ -8,7 +9,7 @@ import { removeSession, writeSession } from "../session-state";
 import type { ConsoleBuffer, ConsoleMessage } from "../types";
 import { type HandlerResult, createHandler } from "./handler";
 
-let browserServer: BrowserServer;
+let browserServer: Pick<BrowserServer, "wsEndpoint" | "close">;
 let browser: Browser;
 let page: Page;
 const startedAt = new Date().toISOString();
@@ -24,6 +25,7 @@ const WINDOW_HEIGHT = 1080;
 // and typing into the visible window lags.
 const GPU_ARGS = process.platform === "darwin" ? ["--use-angle=metal"] : [];
 const config = loadConfig();
+const cdpUrl = resolveCdpUrl(process.env, config);
 
 const consoleBuffer: ConsoleBuffer = {
   messages: [],
@@ -64,7 +66,7 @@ app = createHandler({
   get page(): Page {
     return page;
   },
-  get browserServer(): BrowserServer {
+  get browserServer(): Pick<BrowserServer, "wsEndpoint"> {
     return browserServer;
   },
   getPort: () => (server.address() as { port: number }).port,
@@ -78,12 +80,20 @@ app = createHandler({
 
 async function shutdown(): Promise<void> {
   app.stopRecording();
-  try {
-    await browser.close();
-  } catch {}
-  try {
-    await browserServer.close();
-  } catch {}
+  if (cdpUrl) {
+    // Attached to the user's Chrome: close only the tab psnap opened and leave
+    // the browser running.
+    try {
+      await page.close();
+    } catch {}
+  } else {
+    try {
+      await browser.close();
+    } catch {}
+    try {
+      await browserServer.close();
+    } catch {}
+  }
   removeSession();
   try {
     pruneArtifacts(loadConfig());
@@ -93,13 +103,21 @@ async function shutdown(): Promise<void> {
 
 async function main(): Promise<void> {
   ensureDirs();
-  browserServer = await chromium.launchServer({
-    headless: false,
-    args: [`--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`, ...GPU_ARGS],
-  });
-  browser = await chromium.connect(browserServer.wsEndpoint());
-  const context = await browser.newContext({ viewport: null });
-  page = await context.newPage();
+  if (cdpUrl) {
+    browser = await chromium.connectOverCDP(cdpUrl);
+    browserServer = { wsEndpoint: () => cdpUrl, close: async () => {} };
+    // The default context is the user's real profile, with its logins.
+    const context = browser.contexts()[0] ?? (await browser.newContext());
+    page = await context.newPage();
+  } else {
+    browserServer = await chromium.launchServer({
+      headless: false,
+      args: [`--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`, ...GPU_ARGS],
+    });
+    browser = await chromium.connect(browserServer.wsEndpoint());
+    const context = await browser.newContext({ viewport: null });
+    page = await context.newPage();
+  }
   await page.goto("about:blank");
 
   attachConsoleListener();

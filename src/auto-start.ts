@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { isCdpReachable, resolveCdpUrl } from "./chrome";
+import { loadConfig } from "./config";
 import { paths } from "./paths";
 import { readLiveSession } from "./session-state";
 import type { SessionState } from "./types";
@@ -26,6 +28,13 @@ async function waitForSession(): Promise<SessionState> {
 export async function ensureSession(): Promise<SessionState> {
   const existing = readLiveSession();
   if (existing) return existing;
+
+  const cdpUrl = resolveCdpUrl(process.env, loadConfig());
+  if (cdpUrl && !(await isCdpReachable(cdpUrl))) {
+    throw new Error(
+      `no Chrome is listening on ${cdpUrl} - start it with \`psnap chrome\` first`,
+    );
+  }
 
   // Spawn the session server as a detached process
   const child = spawn(process.execPath, [SERVER_SCRIPT], {

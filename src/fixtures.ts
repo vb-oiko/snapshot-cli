@@ -7,6 +7,7 @@
 //   test("my test", async ({ sessionPage }) => { ... });
 
 import { chromium } from "playwright";
+import { isCdpEndpoint } from "./chrome";
 
 // biome-ignore lint/suspicious/noExplicitAny: dynamic require for optional peer dep
 const { test: base } = require("@playwright/test") as { test: any };
@@ -15,7 +16,9 @@ export const psnapFixtures = base.extend({
   sessionPage: async (_: unknown, use: (page: unknown) => Promise<void>) => {
     const wsEndpoint = process.env.PSNAP_WS_ENDPOINT;
     if (wsEndpoint) {
-      const browser = await chromium.connect(wsEndpoint);
+      const browser = isCdpEndpoint(wsEndpoint)
+        ? await chromium.connectOverCDP(wsEndpoint)
+        : await chromium.connect(wsEndpoint);
       const pages = browser.contexts().flatMap((c) => c.pages());
       const page =
         pages[0] ?? (await browser.newContext().then((ctx) => ctx.newPage()));

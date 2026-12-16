@@ -4,6 +4,15 @@ import path from "node:path";
 import { Command } from "commander";
 import { z } from "zod";
 import { ensureSession, httpRequest, httpRequestBinary } from "./auto-start";
+import {
+  CHROME_PROFILE_DIR,
+  DEFAULT_CDP_PORT,
+  cdpUrlForPort,
+  chromeLaunchArgs,
+  defaultChromePath,
+  isCdpReachable,
+  resolveCdpUrl,
+} from "./chrome";
 import { loadConfig } from "./config";
 import { formatJson, formatMarkdown } from "./format";
 import {
@@ -19,6 +28,9 @@ import { captureSnapshot } from "./snapshot";
 import type { OutputFormat } from "./types";
 
 const pkg = require("../package.json") as { version?: string };
+
+const CHROME_START_WAIT_MS = 15000;
+const CHROME_START_POLL_MS = 250;
 
 const program = new Command();
 
@@ -426,6 +438,55 @@ program
     })) as { ok: boolean; error?: string };
     process.stdout.write(`${JSON.stringify(result)}\n`);
     if (!result.ok) process.exitCode = 1;
+  });
+
+program
+  .command("chrome")
+  .description(
+    "Start your installed Chrome with a debugging port and a dedicated profile, for psnap to attach to (set cdpUrl in config or PSNAP_CDP_URL)",
+  )
+  .option("--port <port>", "remote debugging port", String(DEFAULT_CDP_PORT))
+  .option("--chrome-path <path>", "Chrome executable to start")
+  .action(async (opts: { port: string; chromePath?: string }) => {
+    const port = Number.parseInt(opts.port, 10);
+    const cdpUrl = cdpUrlForPort(port);
+    const attachedVia = resolveCdpUrl(process.env, loadConfig());
+    const report = (started: boolean) =>
+      process.stdout.write(
+        `${JSON.stringify({
+          ok: true,
+          started,
+          cdpUrl,
+          profile: CHROME_PROFILE_DIR,
+          attachEnabled: attachedVia === cdpUrl,
+        })}\n`,
+      );
+    if (await isCdpReachable(cdpUrl)) {
+      report(false);
+      return;
+    }
+    const chromePath = opts.chromePath ?? defaultChromePath(process.platform);
+    const child = spawn(
+      chromePath,
+      chromeLaunchArgs(port, CHROME_PROFILE_DIR),
+      {
+        detached: true,
+        stdio: "ignore",
+      },
+    );
+    child.unref();
+    const deadline = Date.now() + CHROME_START_WAIT_MS;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, CHROME_START_POLL_MS));
+      if (await isCdpReachable(cdpUrl)) {
+        report(true);
+        return;
+      }
+    }
+    process.stdout.write(
+      `${JSON.stringify({ ok: false, error: `Chrome did not open ${cdpUrl} in time` })}\n`,
+    );
+    process.exitCode = 1;
   });
 
 program

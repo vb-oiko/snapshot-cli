@@ -141,8 +141,19 @@ Falls back to a fresh browser when `PSNAP_WS_ENDPOINT` is not set (i.e. outside 
   "outputThresholdBytes": 2048,
   "consoleBufferSize": 500,
   "pruneOlderThanDays": 7,
-  "pruneMaxMb": 100
+  "pruneMaxMb": 100,
+  "cdpUrl": "http://127.0.0.1:9222"
 }
 ```
+
+## attach to your own Chrome
+
+By default psnap launches Playwright's bundled Chromium with a throwaway profile. Google refuses sign-in there ("This browser or app may not be secure") and serves frequent captchas. To drive a real Chrome instead:
+
+1. `psnap chrome` - starts your installed Chrome with `--remote-debugging-port=9222` and a dedicated, persistent profile in `~/.psnap/chrome-profile` (Chrome refuses remote debugging on your default profile)
+2. Sign in to whatever you need in that window by hand, before psnap connects
+3. Set `cdpUrl` in `~/.psnap/config.json` (or `PSNAP_CDP_URL` for one shell) - session commands now attach over CDP, open their own tab, and `psnap stop` closes only that tab
+
+If `cdpUrl` is set and nothing listens on it, session commands fail with a hint to run `psnap chrome`. Remove `cdpUrl` to go back to the bundled Chromium.
 
 Artifacts are pruned automatically on `psnap stop`.

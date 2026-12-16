@@ -6,6 +6,9 @@ export interface PsnapConfig {
   consoleBufferSize: number;
   pruneOlderThanDays: number;
   pruneMaxMb: number;
+  // When set, psnap attaches to this Chrome debugging endpoint instead of
+  // launching its own browser (see src/chrome.ts). PSNAP_CDP_URL overrides it.
+  cdpUrl?: string;
 }
 
 const DEFAULTS: PsnapConfig = {
